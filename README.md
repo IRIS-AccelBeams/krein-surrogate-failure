@@ -1,4 +1,4 @@
-# P6 — Minimal reproducibility package & spectral-stability benchmark
+# Minimal reproducibility package & spectral-stability benchmark
 
 Companion code and summary data for *Persistent failure of learned Hamiltonian
 surrogates at Krein resonances*.
