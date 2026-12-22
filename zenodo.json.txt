@@ -1,0 +1,20 @@
+{
+  "title": "Code and verification data for \"Persistent failure of learned Hamiltonian surrogates at Krein resonances\"",
+  "upload_type": "software",
+  "description": "Verification scripts, per-seed summary tables, and 60-window CERN SPS summary data accompanying the paper \"Persistent failure of learned Hamiltonian surrogates at Krein resonances\". Code is licensed under MIT; summary data are licensed under CC BY 4.0.",
+  "creators": [
+    {
+      "name": "Luo, Qing",
+      "affiliation": "University of Science and Technology of China",
+      "orcid": "0000-0002-2241-391X"
+    }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "Krein resonance",
+    "symplectic maps",
+    "Hamiltonian surrogates",
+    "scientific machine learning",
+    "accelerator physics"
+  ]
+}

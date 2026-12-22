@@ -1,0 +1,6 @@
+quantity,value,stat,note
+"P(0) at (0.30,0.70), sextupoles off",0.705,0.032,200 estimates; HALF lattice (not included)
+"area ratio, 17 detunings, sextupoles off",1.003,,HALF lattice (not included)
+"skew quad k_s=2e-3, linear estimator",4/4,,HALF lattice (not included)
+"skew quad k_s=2e-3, network",1/4,,HALF lattice (not included)
+burst/rho of inserted skew quad,1.0010,,HALF lattice (not included)
