@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""reproduce.py -- command-line entry point for the P6 reproducibility package.
+"""reproduce.py -- command-line entry point for the reproducibility package.
 
     python reproduce.py --quick      (~1 min) small-sample checks -> results_quick/
-    python reproduce.py --full       paper sample sizes -> results/
-    python reproduce.py --sps-file external_data/083_BPH.60408.txt   (optional)
-    python reproduce.py --outdir DIR redirect the output directory
+    python reproduce.py --full       full verification runs -> results_full/
+    python reproduce.py --quick --sps-file external_data/083_BPH.60408.txt   (optional)
+    python reproduce.py --quick --outdir DIR redirect the output directory
 """
 import argparse
 import os
@@ -35,6 +35,11 @@ def main():
     a = ap.parse_args()
     if not (a.quick or a.full):
         ap.error("choose --quick or --full")
+    if a.outdir:
+        dest = os.path.normcase(os.path.realpath(os.path.join(HERE, a.outdir)))
+        archive = os.path.normcase(os.path.realpath(os.path.join(HERE, "results")))
+        if dest == archive or dest.startswith(archive + os.sep):
+            ap.error("choose an output directory outside the archived results/ directory")
     quick = a.quick and not a.full
     t0 = time.time()
     rc = 0

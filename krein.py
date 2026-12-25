@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Common kernel for the P6 spectral-stability benchmark.
+"""Common kernel for the spectral-stability benchmark.
 
 Self-contained (numpy only).  Provides the generators of the Krein collision
 subspace, the Cayley projection onto Sp(4), the Sp(4) Gauss--Newton group fit,
 full 4x4 eigenvalue stability flags, and the reusable `evaluate_stability`
 interface.
 
-Conventions (paper v0.5):  J2 = [[0,1],[-1,0]],  Omega = diag(J2, J2).
+Conventions:  J2 = [[0,1],[-1,0]],  Omega = diag(J2, J2).
 E0 = I/2, E1 = (E02+E20-E13-E31)/2, E2 = (E03+E30+E12+E21)/2 are the orthonormal
 generators of the three-dimensional collision subspace (Frobenius inner product).
 X_k = Omega E_k are the corresponding symplectic generators.
@@ -34,8 +34,23 @@ def proj_sp(A):
 
 
 def expm(A):
-    w, V = np.linalg.eig(A)
-    return np.real(V @ np.diag(np.exp(w)) @ np.linalg.inv(V))
+    """Matrix exponential by scaling and squaring with a 12-term Taylor series.
+
+    Dimension-agnostic (works for Sp(6) as well as Sp(4)), pure NumPy.
+    """
+    A = np.asarray(A, dtype=float)
+    n = A.shape[0]
+    norm = float(np.max(np.sum(np.abs(A), axis=1))) if n else 0.0
+    s = max(0, int(math.ceil(math.log2(max(norm, 1e-16)))) + 1)
+    B = np.ldexp(A, -s)
+    E = np.eye(n)
+    term = np.eye(n)
+    for k in range(1, 13):
+        term = term @ B / k
+        E = E + term
+    for _ in range(s):
+        E = E @ E
+    return E
 
 
 def logm(M):
@@ -50,7 +65,7 @@ def cayley_project(M):
 
 
 def cayley_map(S):
-    """Map a generator S (skew-Hamiltonian chart) to Sp(4): (I-S)^-1 (I+S)."""
+    """Map a generator S (Hamiltonian generator chart) to Sp(4): (I-S)^-1 (I+S)."""
     return np.linalg.solve(I4 - S, I4 + S)
 
 
@@ -170,7 +185,7 @@ def group_fit_batch(Bhat, M_init, W, basis=BASIS10, max_iter=12, tol=1e-11):
 
 
 def evaluate_stability(estimated_maps, true_map, detuning=0.0, threshold=1e-10,
-                       return_components=False):
+                       return_components=False, truth_unstable=None):
     """Spectral-stability diagnostics for a batch of learned one-turn maps.
 
     Parameters
@@ -183,17 +198,23 @@ def evaluate_stability(estimated_maps, true_map, detuning=0.0, threshold=1e-10,
         Detuning delta of the working point from the sum line (phase units
         enter through a = sqrt(2) pi delta / sigma_phi).
     threshold : float
-        Growth threshold h = log spectral radius cutoff: |lambda|_max > 1+threshold.
+        Log-growth threshold h: flagged when log(max |lambda|) > h + 1e-12
+        (the numerical tolerance is separate from h).
     return_components : bool
         Also return the 3x3 component table and its covariance.
+    truth_unstable : bool or None
+        Set True if the truth itself is unstable (then the flag rate is a
+        detection rate) or False if it is stable (then it is a false-alarm rate);
+        None returns both equal to flag_rate.
 
-    Returns a dict with the false-alarm/detection rate, growth-rate statistics,
-    the three components (u0,u1,u2) and the Eq. (1)/(3) benchmarks.
+    Returns a dict (flag_rate first) with the growth-rate statistics, the three
+    components (u0,u1,u2) and the Eq. (1)/(3) benchmarks.
     """
     M = np.asarray(estimated_maps, dtype=float)
     K = M.shape[0]
     rhos = np.array([spectral_radius(Mk) for Mk in M])
-    unstable = rhos > 1.0 + threshold
+    unstable = np.log(rhos) > threshold + 1e-12
+    flag_rate = float(np.mean(unstable))
     u = np.array([phase_components(Mk, true_map, log=False, first_order=True) for Mk in M])
     # empirical covariance / eta of the three components
     cov = np.cov(u.T) if K > 1 else np.zeros((3, 3))
@@ -204,9 +225,10 @@ def evaluate_stability(estimated_maps, true_map, detuning=0.0, threshold=1e-10,
     # cone criterion, including the detuning: (2 pi delta + u0)^2 < u1^2 + u2^2
     cone = np.mean((2.0 * math.pi * detuning + u[:, 0]) ** 2 < u[:, 1] ** 2 + u[:, 2] ** 2)
     out = dict(
-        false_alarm_rate=float(np.mean(unstable)),
-        unstable_rate=float(np.mean(unstable)),
-        detection_rate=float(np.mean(unstable)),
+        flag_rate=flag_rate,
+        false_alarm_rate=None if truth_unstable is True else flag_rate,
+        detection_rate=None if truth_unstable is False else flag_rate,
+        unstable_rate=flag_rate,
         cone_rate=float(cone),
         log_rho_mean=float(np.mean(np.log(rhos))),
         log_rho_std=float(np.std(np.log(rhos))),
@@ -220,3 +242,14 @@ def evaluate_stability(estimated_maps, true_map, detuning=0.0, threshold=1e-10,
         out["components"] = u
         out["covariance"] = cov
     return out
+
+
+def expm_selftest():
+    """Regression: nilpotent shear and a Sp(6)-sized rotation generator."""
+    A = np.zeros((4, 4)); A[1, 2] = 0.7
+    assert np.allclose(expm(A), np.eye(4) + A, atol=1e-14)
+    th = 0.4
+    G = np.zeros((6, 6)); G[0, 1] = th; G[1, 0] = -th
+    R = np.eye(6); R[0, 0] = R[1, 1] = math.cos(th); R[0, 1] = math.sin(th); R[1, 0] = -math.sin(th)
+    assert np.allclose(expm(G), R, atol=1e-14)
+    return True

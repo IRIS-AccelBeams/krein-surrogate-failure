@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """07_froeschle.py -- SM-6: the counter-rotating 4D Froeschle map.
 
-Reproduces: Table IX (n=256,1024,4096 and n=64), r0=0.10 spreads, K_x^* (1e7-sample
+Independent checks: Table IX (n=256,1024,4096), the n=64 diagnostics, r0=0.10 spreads, K_x^* (1e7-sample
 population OLS), the b=0 control, the X=0.5 and X=1.5 small-radius scaling.
 """
 import argparse
@@ -26,15 +26,20 @@ def rot2(th):
     return np.array([[c, s], [-s, c]])
 
 
-def froeschle(X, b=1.0, Kk=None):
+def froeschle(X, b=1.0, Kk=None, K2k=None):
     X = np.asarray(X, float)
     q1, p1, q2, p2 = X[:, 0], X[:, 1], X[:, 2], X[:, 3]
-    Kk = K1 if Kk is None else Kk
-    p1 = p1 - (Kk / (2 * math.pi)) * np.sin(2 * math.pi * q1) - b * q1 * q2 ** 2
-    p2 = p2 + (Kk / (2 * math.pi)) * np.sin(2 * math.pi * q2) - b * q1 ** 2 * q2
+    k1 = K1 if Kk is None else Kk
+    k2 = k1 if K2k is None else K2k
+    p1 = p1 - (k1 / (2 * math.pi)) * np.sin(2 * math.pi * q1) - b * q1 * q2 ** 2
+    p2 = p2 + (k2 / (2 * math.pi)) * np.sin(2 * math.pi * q2) - b * q1 ** 2 * q2
     q1 = q1 + p1
     q2 = q2 - p2
     return np.column_stack([q1, p1, q2, p2])
+
+
+def K_of(nu):
+    return 2.0 - 2.0 * math.cos(2.0 * math.pi * nu)
 
 
 def jac0():
@@ -141,9 +146,35 @@ def scaling(quick, X, ns):
     return rows
 
 
+def detuning_scan(quick):
+    """Six-point +- detuning scan (SM-6): symmetric tune split nu_x=0.2+d/2,
+    nu_y=0.8+d/2, K_1=K(nu_x), K_2=K(nu_y); n=1024, r0=sigma=0.01."""
+    n, r0 = 1024, 0.01
+    nrep = 400 if quick else 2000
+    sphi = SIG / (math.sqrt(2.0 * n) * r0)
+    rows = []
+    for d in (-0.0075, -0.0050, -0.0025, 0.0025, 0.0050, 0.0075):
+        k1 = K_of(0.2 + d / 2.0)
+        k2 = K_of(0.8 + d / 2.0)
+        rng = np.random.default_rng(2026)
+        hits = 0
+        for _ in range(nrep):
+            Xn = rng.normal(0.0, r0, size=(n, 4))
+            Yraw = froeschle(Xn @ S4i.T, b=1.0, Kk=k1, K2k=k2)
+            Yn = (S4 @ Yraw.T).T + rng.normal(0.0, SIG, size=(n, 4))
+            B, *_ = np.linalg.lstsq(Xn, Yn, rcond=None)
+            Mn = K.cayley_project(B.T)
+            hits += int(K.is_unstable(Mn))
+        a = math.sqrt(2.0) * math.pi * d / sphi
+        rows.append(dict(delta=d, a=a, K1=k1, K2=k2, n=n, r0=r0, sigma=SIG,
+                         reps=nrep, P=hits / nrep))
+        print("  detuning d=%+.4f a=%+.2f P=%.3f" % (d, a, hits / nrep), flush=True)
+    return rows
+
+
 def main(quick, outdir=None):
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    res = outdir or os.path.join(here, "results" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
+    res = outdir or os.path.join(here, "results_full" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
     print("== 07_froeschle ==", flush=True)
     rows = table9(quick)
     with open(os.path.join(res, "table9_froeschle.csv"), "w", newline="", encoding="utf-8") as f:
@@ -155,9 +186,14 @@ def main(quick, outdir=None):
     rows += scaling(quick, 1.5, (256, 1024, 16384))
     with open(os.path.join(res, "froeschle_scaling.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
+    rows = detuning_scan(quick)
+    with open(os.path.join(res, "froeschle_detuning.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
     print("07 done", flush=True)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--quick", action="store_true")
-    main(ap.parse_args().quick)
+    ap.add_argument("--outdir", default=None)
+    a = ap.parse_args()
+    main(a.quick, a.outdir)

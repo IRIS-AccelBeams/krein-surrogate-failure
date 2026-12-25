@@ -1,9 +1,9 @@
 cff-version: 1.2.0
 message: "If you use this code or data, please cite the paper and this archive."
-title: "Verification code and summary data for Persistent failure of learned Hamiltonian surrogates at Krein resonances"
-abstract: "Verification scripts, per-seed summary tables, and 60-window CERN SPS summary data accompanying the paper. Code: MIT; Summary data: CC BY 4.0."
+title: "Persistent failure of learned Hamiltonian surrogates at Krein resonances"
+abstract: "Verification scripts, per-seed summary tables, and 60-window CERN SPS summary data accompanying the paper. Version 1.1.0 adds the per-seed fixed-point Jacobians of Fig. 2 and the Froeschlé off-resonance detuning scan. Code: MIT; Summary data: CC BY 4.0."
 type: software
-version: 1.0.0
+version: 1.1.0
 license: MIT
 authors:
   - family-names: Luo

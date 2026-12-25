@@ -42,9 +42,12 @@ def verd(M0, u, gx, gy, h=0.0):
 
 
 def s11a(delta, gx, gy, sphi):
-    r = gx / gy if gy > 0 else np.inf
-    if gy == 0 or gx == 0:
+    # The undamped cone and the one-plane limit have different boundaries.
+    if gx == 0 and gy == 0:
         return math.exp(-math.pi ** 2 * delta ** 2 / (2 * sphi ** 2)) / math.sqrt(2.0)
+    if gx == 0 or gy == 0:
+        return 1.0
+    r = gx / gy
     eta = 4 * r / (1 + r) ** 2
     return math.exp(-gx * gy / sphi ** 2 - math.pi ** 2 * eta * delta ** 2 / ((1 + eta) * sphi ** 2)) / math.sqrt(1 + eta)
 
@@ -111,7 +114,7 @@ def growth(quick):
 
 def main(quick, outdir=None):
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    res = outdir or os.path.join(here, "results" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
+    res = outdir or os.path.join(here, "results_full" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
     print("== 05_damping ==", flush=True)
     rows = table2(quick)
     with open(os.path.join(res, "table2_damping.csv"), "w", newline="", encoding="utf-8") as f:
@@ -123,4 +126,6 @@ def main(quick, outdir=None):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--quick", action="store_true")
-    main(ap.parse_args().quick)
+    ap.add_argument("--outdir", default=None)
+    a = ap.parse_args()
+    main(a.quick, a.outdir)

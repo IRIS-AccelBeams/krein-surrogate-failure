@@ -3,8 +3,13 @@
 
 Usage:  python 06_sps.py --sps-file external_data/083_BPH.60408.txt [--quick]
 
-If the raw file is absent, the script falls back to results/sps_60windows_summary.csv
-and prints the CERN download pointer (doi:10.5281/zenodo.8278600).
+The 60 windows are analysed with a two-half cross fit: the reference map of the
+first 30 windows is fitted from the last 1500 turns and vice versa.  The scan
+uses the plus convention |u0 + 2*pi*delta| < R, R = sqrt(u1^2+u2^2).
+
+If the raw file is absent (default path), the script falls back to
+results/sps_60windows_summary.csv.  An explicitly supplied --sps-file that does
+not exist is an error.
 """
 import argparse
 import csv
@@ -38,23 +43,57 @@ def zvec(M, Mref):
     return np.array([float(np.sum(H * E)) for E in K.E])
 
 
+def build_exact(win):
+    """Exact two-point reconstruction: measured delta-psi and r_BPM."""
+    h1, h2, v1, v2 = win[:, 0], win[:, 1], win[:, 2], win[:, 3]
+    ch = math.cos(math.radians(90.1)); sh = math.sin(math.radians(90.1))
+    cv = math.cos(math.radians(89.9)); sv = math.sin(math.radians(89.9))
+    cols = [h1, (h2 / 0.995 - h1 * ch) / sh, v1, (v2 / 0.999 - v1 * cv) / sv]
+    return np.column_stack([c / c.std() for c in cols])
+
+
+def scan_counts(u, delta):
+    """Cone criterion with the plus convention: |u0 + 2*pi*delta| < sqrt(u1^2+u2^2)."""
+    R = np.hypot(u[:, 1], u[:, 2])
+    return float(np.mean(np.abs(u[:, 0] + 2.0 * math.pi * delta) < R))
+
+
+def _windows(data, W=50):
+    nwin = data.shape[0] // W
+    return nwin, [data[w * W:(w + 1) * W] for w in range(nwin)]
+
+
+def crossfit_Z(data, build_fn=build, W=50, nwin=None):
+    """Two-half cross fit: windows 0..nwin/2-1 use the second-half reference, the rest
+    use the first-half reference."""
+    n = data.shape[0]
+    if nwin is None:
+        nwin = n // W
+    half = n // 2
+    Mref_A = fit(build_fn(data[:half]))
+    Mref_B = fit(build_fn(data[half:]))
+    Z = []
+    for w in range(nwin):
+        Mw = fit(build_fn(data[w * W:(w + 1) * W]))
+        Mref = Mref_B if w < nwin // 2 else Mref_A
+        Z.append(zvec(Mw, Mref))
+    return np.array(Z)
+
+
 def analyse(spsfile):
     data = np.loadtxt(spsfile, skiprows=1)
     n, W = data.shape[0], 50
     nwin = n // W
-    Mref = fit(build(data[n // 2:]))
-    Z = np.array([zvec(fit(build(data[w * W:(w + 1) * W])), Mref) for w in range(nwin)])
-    sdc = math.sqrt(0.5 * (Z[:, 1].var() + Z[:, 2].var()))
+    Z = crossfit_Z(data, build, W, nwin)
+    sd = Z.std(axis=0)                      # ddof = 0
+    sdc = math.sqrt(0.5 * (sd[1] ** 2 + sd[2] ** 2))
     sphi = sdc / math.sqrt(2.0)
-    Zn = Z / sdc
-    eta = Z[:, 0].var() / (0.5 * (Z[:, 1].var() + Z[:, 2].var()))
-    P0 = float(np.mean(Zn[:, 0] ** 2 < Zn[:, 1] ** 2 + Zn[:, 2] ** 2))
-    # scan
+    eta = float(Z[:, 0].var() / (0.5 * (Z[:, 1].var() + Z[:, 2].var())))
+    P0 = scan_counts(Z, 0.0)
     out = []
     for npt, rng_ in ((41, 0.026), (51, 0.025)):
         d = np.linspace(-rng_, rng_, npt)
-        aa = math.sqrt(2) * math.pi * d / sphi
-        P = np.array([float(np.mean((x - Zn[:, 0]) ** 2 < Zn[:, 1] ** 2 + Zn[:, 2] ** 2)) for x in aa])
+        P = np.array([scan_counts(Z, x) for x in d])
         area = float(K.TRAPZ(P, d))
         out.append(dict(n_points=npt, peak=float(P.max()), d_peak=float(d[int(P.argmax())]),
                         area=area, ratio=area / (sphi / math.sqrt(math.pi))))
@@ -63,38 +102,55 @@ def analyse(spsfile):
     B, *_ = np.linalg.lstsq(Zg[:-1], Zg[1:], rcond=None)
     R = Zg[1:] - Zg[:-1] @ B
     Ax = float(R[:, 0].var() + R[:, 1].var()); Ay = float(R[:, 2].var() + R[:, 3].var())
-    # split-half area ratio
+
     def area_of(idx):
         Zs = Z[idx]
-        sdc2 = math.sqrt(0.5 * (Zs[:, 1].var() + Zs[:, 2].var())); sp2 = sdc2 / math.sqrt(2.0)
-        Zn2 = Zs / sdc2
-        d = np.linspace(-0.025, 0.025, 51); a2 = math.sqrt(2) * math.pi * d / sp2
-        P2 = np.array([float(np.mean((x - Zn2[:, 0]) ** 2 < Zn2[:, 1] ** 2 + Zn2[:, 2] ** 2)) for x in a2])
+        sd2 = Zs.std(axis=0)
+        s2 = math.sqrt(0.5 * (sd2[1] ** 2 + sd2[2] ** 2)); sp2 = s2 / math.sqrt(2.0)
+        d = np.linspace(-0.025, 0.025, 51)
+        P2 = np.array([scan_counts(Zs, x) for x in d])
         return float(K.TRAPZ(P2, d) / (sp2 / math.sqrt(math.pi)))
-    half = area_of(np.arange(nwin // 2)); half2 = area_of(np.arange(nwin // 2, nwin))
-    return dict(Z=Z, eta=eta, sphi=sphi, P0=P0, scans=out, Ax_over_Ay=Ax / Ay,
-                split=(half, half2))
+
+    splits = (area_of(np.arange(nwin // 2)), area_of(np.arange(nwin // 2, nwin)))
+    quarters = tuple(area_of(np.arange(q * (nwin // 4), (q + 1) * (nwin // 4))) for q in range(4))
+    # exact two-point reconstruction (SM S4.1 self-check)
+    Zx = crossfit_Z(data, build_exact, W, nwin)
+    sdx = Zx.std(axis=0)
+    sdcx = math.sqrt(0.5 * (sdx[1] ** 2 + sdx[2] ** 2))
+    etax = float(Zx[:, 0].var() / (0.5 * (Zx[:, 1].var() + Zx[:, 2].var())))
+    P0x = scan_counts(Zx, 0.0)
+    cov = np.cov(Z.T, ddof=1)
+    return dict(Z=Z, eta=eta, sphi=sphi, P0=P0, sd=sd, mean=Z.mean(axis=0), cov=cov,
+                scans=out, Ax_over_Ay=Ax / Ay, split=splits, quarters=quarters,
+                exact=(etax, sdcx / math.sqrt(2.0), P0x))
 
 
-def main(quick, spsfile, outdir=None):
-    res = outdir or os.path.join(HERE, "results" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
+def main(quick, spsfile, outdir=None, explicit=False):
+    res = outdir or os.path.join(HERE, "results_full" if not quick else "results_quick")
+    os.makedirs(res, exist_ok=True)
     print("== 06_sps ==", flush=True)
     if spsfile and os.path.exists(spsfile):
+        print("  branch: raw SPS data (%s)" % spsfile)
         r = analyse(spsfile)
         with open(os.path.join(res, "sps_60windows_summary.csv"), "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f); w.writerow(["window", "u0", "u1", "u2"])
             for i, z in enumerate(r["Z"]):
                 w.writerow([i] + ["%.6e" % x for x in z])
-        print("  eta=%.2f  sphi=%.4f  P(0)=%.3f  Ax/Ay=%.2f  split=%.3f/%.3f"
-              % (r["eta"], r["sphi"], r["P0"], r["Ax_over_Ay"], *r["split"]))
+        print("  eta=%.6f  sphi=%.6f  P(0)=%.4f  Ax/Ay=%.2f  split=%.4f/%.4f  quarters=%s"
+              % (r["eta"], r["sphi"], r["P0"], r["Ax_over_Ay"], *r["split"],
+                 "/".join("%.4f" % q for q in r["quarters"])))
+        print("  exact two-point: eta=%.6f  sphi=%.6f  P(0)=%.4f" % r["exact"])
         for s in r["scans"]:
-            print("  scan %d pts: peak %.3f at d=%.4f  area=%.5f  ratio=%.3f"
+            print("  scan %d pts: peak %.4f at d=%.5f  area=%.6f  ratio=%.6f"
                   % (s["n_points"], s["peak"], s["d_peak"], s["area"], s["ratio"]))
         with open(os.path.join(res, "sps_scan_summary.csv"), "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(r["scans"][0].keys())); w.writeheader()
             for s in r["scans"]: w.writerow(s)
     else:
-        print("  raw SPS file missing; expecting results/sps_60windows_summary.csv")
+        if explicit:
+            print("  ERROR: --sps-file %r not found; refusing to fall back silently." % spsfile)
+            sys.exit(2)
+        print("  branch: archived summary (raw SPS file missing)")
         print("  Download the CERN SPS dataset (doi:%s) and pass --sps-file." % DOI)
         p = os.path.join(HERE, "results", "sps_60windows_summary.csv")
         if os.path.exists(p):
@@ -106,37 +162,22 @@ def main(quick, spsfile, outdir=None):
             sdc = math.sqrt(0.5 * (Z[:, 1].var() + Z[:, 2].var()))
             sphi = sdc / math.sqrt(2.0)
             eta = Z[:, 0].var() / (0.5 * (Z[:, 1].var() + Z[:, 2].var()))
-            Zn = Z / sdc
-            P0 = float(np.mean(Zn[:, 0] ** 2 < Zn[:, 1] ** 2 + Zn[:, 2] ** 2))
-            print("  eta=%.2f  P(0)=%.3f  sphi=%.4f" % (eta, P0, sphi))
+            P0 = scan_counts(Z, 0.0)
+            print("  eta=%.6f  P(0)=%.4f  sphi=%.6f" % (eta, P0, sphi))
             for npt, rg in ((41, 0.026), (51, 0.025)):
                 d = np.linspace(-rg, rg, npt)
-                aa = math.sqrt(2) * math.pi * d / sphi
-                P = np.array([float(np.mean((x - Zn[:, 0]) ** 2 < Zn[:, 1] ** 2 + Zn[:, 2] ** 2))
-                              for x in aa])
+                P = np.array([scan_counts(Z, x) for x in d])
                 area = float(K.TRAPZ(P, d))
-                print("  scan %d pts: peak %.3f  area %.5f  ratio %.3f"
+                print("  scan %d pts: peak %.4f  area %.6f  ratio %.6f"
                       % (npt, P.max(), area, area / (sphi / math.sqrt(math.pi))))
-            nwin = len(Z)
-            halves = []
-            for idx in (np.arange(nwin // 2), np.arange(nwin // 2, nwin)):
-                Zs = Z[idx]
-                s2 = math.sqrt(0.5 * (Zs[:, 1].var() + Zs[:, 2].var()))
-                sp2 = s2 / math.sqrt(2.0)
-                d = np.linspace(-0.025, 0.025, 51)
-                a2 = math.sqrt(2) * math.pi * d / sp2
-                P2 = np.array([float(np.mean((x - (Zs[:, 0] / s2)) ** 2
-                                             < (Zs[:, 1] / s2) ** 2 + (Zs[:, 2] / s2) ** 2))
-                               for x in a2])
-                halves.append(float(K.TRAPZ(P2, d) / (sp2 / math.sqrt(math.pi))))
-            print("  split halves: %.3f / %.3f" % tuple(halves))
     print("06 done", flush=True)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
-    ap.add_argument("--sps-file", default=os.path.join(HERE, "external_data", "083_BPH.60408.txt"))
+    ap.add_argument("--sps-file", default=None)
     ap.add_argument("--outdir", default=None)
     a = ap.parse_args()
-    main(a.quick, a.sps_file, a.outdir)
+    spsf = a.sps_file if a.sps_file else os.path.join(HERE, "external_data", "083_BPH.60408.txt")
+    main(a.quick, spsf, a.outdir, explicit=bool(a.sps_file))

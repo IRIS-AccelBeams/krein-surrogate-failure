@@ -1,7 +1,8 @@
 {
-  "title": "Code and verification data for \"Persistent failure of learned Hamiltonian surrogates at Krein resonances\"",
+  "title": "Persistent failure of learned Hamiltonian surrogates at Krein resonances",
+  "version": "1.1.0",
   "upload_type": "software",
-  "description": "Verification scripts, per-seed summary tables, and 60-window CERN SPS summary data accompanying the paper \"Persistent failure of learned Hamiltonian surrogates at Krein resonances\". Code is licensed under MIT; summary data are licensed under CC BY 4.0.",
+  "description": "Verification scripts, per-seed summary tables, and 60-window CERN SPS summary data accompanying the paper \"Persistent failure of learned Hamiltonian surrogates at Krein resonances\". Code is licensed under MIT; summary data are licensed under CC BY 4.0. Version 1.1.0 adds the per-seed fixed-point Jacobians of Fig. 2 and the Froeschlé off-resonance detuning scan.",
   "creators": [
     {
       "name": "Luo, Qing",

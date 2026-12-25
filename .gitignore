@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 external_data/
 .DS_Store
+results_full/

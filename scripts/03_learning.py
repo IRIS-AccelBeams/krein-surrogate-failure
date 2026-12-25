@@ -74,10 +74,11 @@ def rollout(quick):
                 a[i0:i1] = fit(a[i0:i1], Y0[i0:i1], Yk[i0:i1])
             M = M0[None] @ np.array([K.expm(np.tensordot(a[r], XB, axes=(0, 0))) for r in range(Nmc)])
             rho = np.max(np.abs(np.linalg.eigvals(M)), axis=1)
-            z = a[:, :3]
-            eta = z[:, 0].var() / (0.5 * (z[:, 1].var() + z[:, 2].var()))
+            u = a @ np.einsum("pij,kij->pk", SYM, np.asarray(K.E))
+            uc = u - u.mean(axis=0)
+            eta = uc[:, 0].var() / (0.5 * (uc[:, 1].var() + uc[:, 2].var()))
             rows.append(dict(eiv=eiv, H=H, P=float(np.mean(rho > 1 + 1e-12)), eta=float(eta),
-                             sphi=float(math.sqrt(np.mean((z ** 2).sum(axis=1) / 3.0) / 2.0))))
+                             sphi=float(math.sqrt(uc.var(axis=0).mean() / 2.0))))
             print("  rollout eiv=%-5s H=%2d P=%.3f eta=%.2f" % (eiv, H, rows[-1]["P"], eta), flush=True)
     return rows
 
@@ -156,7 +157,7 @@ def kappa(quick):
 
 def main(quick, outdir=None):
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    res = outdir or os.path.join(here, "results" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
+    res = outdir or os.path.join(here, "results_full" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
     print("== 03_learning ==", flush=True)
     rows = rollout(quick)
     with open(os.path.join(res, "table5_rollout.csv"), "w", newline="", encoding="utf-8") as f:
@@ -169,4 +170,6 @@ def main(quick, outdir=None):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--quick", action="store_true")
-    main(ap.parse_args().quick)
+    ap.add_argument("--outdir", default=None)
+    a = ap.parse_args()
+    main(a.quick, a.outdir)

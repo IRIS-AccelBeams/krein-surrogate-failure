@@ -2,9 +2,11 @@
 """01_probability.py -- Fig. 1(a), Eq. (2) half line, End Matter shape / inverse,
 Sp(6) Table I, non-Gaussian CLT (S5.1), and the deterministic Krein band (Fig. S1).
 
-All Monte Carlo goes through the full physical chain:
+The sum-line fits follow the full estimation chain:
 true symplectic map -> noisy samples -> OLS -> Cayley projection to Sp(4)
--> 4x4 (6x6) eigenvalues -> flag max|eig| > 1 + tol.
+-> 4x4 eigenvalues -> flag max|eig| > 1 + tol.
+The half-integer test uses the analogous chain. The Sp(6) check draws tangential perturbations directly from
+a random sp(6) generator (no OLS fit) -- it is not part of the full fitting chain.
 """
 import argparse
 import csv
@@ -216,7 +218,7 @@ def figs1(out):
 
 def main(quick, outdir=None):
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    resdir = outdir or os.path.join(here, "results" if not quick else "results_quick")
+    resdir = outdir or os.path.join(here, "results_full" if not quick else "results_quick")
     os.makedirs(resdir, exist_ok=True)
     print("== 01_probability ==", flush=True)
     rows = fig1a(quick, resdir)

@@ -184,7 +184,7 @@ def s14(quick):
 
 def main(quick, outdir=None):
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    res = outdir or os.path.join(here, "results" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
+    res = outdir or os.path.join(here, "results_full" if not quick else "results_quick"); os.makedirs(res, exist_ok=True)
     print("== 02_estimators ==", flush=True)
     rows = table3(quick)
     with open(os.path.join(res, "table3_flatbeam.csv"), "w", newline="", encoding="utf-8") as f:
@@ -210,4 +210,6 @@ def main(quick, outdir=None):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--quick", action="store_true")
-    main(ap.parse_args().quick)
+    ap.add_argument("--outdir", default=None)
+    a = ap.parse_args()
+    main(a.quick, a.outdir)
